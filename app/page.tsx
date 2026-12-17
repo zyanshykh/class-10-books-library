@@ -5,6 +5,28 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 
+type ImageMode = 'url' | 'upload'
+
+const MAX_DIMENSION = 900
+
+// Shrinks a phone photo (often 4-8 MB) to a small JPEG before uploading.
+async function compressImage(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, MAX_DIMENSION / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('compress failed'))),
+      'image/jpeg',
+      0.8
+    )
+  )
+}
+
 interface Book {
   id: string
   title: string
@@ -22,6 +44,9 @@ export default function BooksPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [imageMode, setImageMode] = useState<ImageMode>('url')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [fileInputKey, setFileInputKey] = useState(0)
 
   useEffect(() => {
     fetchBooks()
@@ -43,7 +68,35 @@ export default function BooksPage() {
     setTitle('')
     setAuthor('')
     setImageUrl('')
+    setImageFile(null)
+    setImageMode('url')
+    setFileInputKey(k => k + 1)
     setEditingBook(null)
+  }
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null
+    setError('')
+    if (file && !file.type.startsWith('image/')) {
+      setError('Please choose an image file.')
+      setImageFile(null)
+      setFileInputKey(k => k + 1)
+      return
+    }
+    setImageFile(file)
+  }
+
+  // Returns the image URL to save: uploads the chosen file if needed.
+  const resolveImageUrl = async (): Promise<string> => {
+    if (imageMode === 'url') return imageUrl
+    if (!imageFile) return imageUrl // keep the existing cover when editing
+    const blob = await compressImage(imageFile)
+    const formData = new FormData()
+    formData.append('file', new File([blob], 'cover.jpg', { type: 'image/jpeg' }))
+    const response = await fetch('/api/upload', { method: 'POST', body: formData })
+    if (!response.ok) throw new Error()
+    const { url } = await response.json()
+    return url
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -55,10 +108,11 @@ export default function BooksPage() {
     }
     setSaving(true)
     try {
+      const finalImageUrl = await resolveImageUrl()
       if (editingBook) {
-        await updateBook()
+        await updateBook(finalImageUrl)
       } else {
-        await addBook()
+        await addBook(finalImageUrl)
       }
       resetForm()
     } catch {
@@ -68,22 +122,22 @@ export default function BooksPage() {
     }
   }
 
-  const addBook = async () => {
+  const addBook = async (finalImageUrl: string) => {
     const response = await fetch('/api/books', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, author, imageUrl }),
+      body: JSON.stringify({ title, author, imageUrl: finalImageUrl }),
     })
     if (!response.ok) throw new Error()
     const newBook = await response.json()
     setBooks([...books, newBook])
   }
 
-  const updateBook = async () => {
+  const updateBook = async (finalImageUrl: string) => {
     const response = await fetch('/api/books', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: editingBook?.id, title, author, imageUrl }),
+      body: JSON.stringify({ id: editingBook?.id, title, author, imageUrl: finalImageUrl }),
     })
     if (!response.ok) throw new Error()
     const updatedBook = await response.json()
@@ -111,6 +165,9 @@ export default function BooksPage() {
     setTitle(book.title)
     setAuthor(book.author)
     setImageUrl(book.imageUrl)
+    setImageMode('url')
+    setImageFile(null)
+    setFileInputKey(k => k + 1)
     setError('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -134,12 +191,44 @@ export default function BooksPage() {
             onChange={(e) => setAuthor(e.target.value)}
             required
           />
-          <Input
-            type="url"
-            placeholder="Image URL"
-            value={imageUrl}
-            onChange={(e) => setImageUrl(e.target.value)}
-          />
+          <div className="flex gap-2" role="group" aria-label="Cover image source">
+            <Button
+              type="button"
+              variant={imageMode === 'url' ? 'default' : 'outline'}
+              onClick={() => setImageMode('url')}
+            >
+              Image URL
+            </Button>
+            <Button
+              type="button"
+              variant={imageMode === 'upload' ? 'default' : 'outline'}
+              onClick={() => setImageMode('upload')}
+            >
+              Upload photo
+            </Button>
+          </div>
+          {imageMode === 'url' ? (
+            <Input
+              type="url"
+              placeholder="Image URL"
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+            />
+          ) : (
+            <div>
+              <Input
+                key={fileInputKey}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleFileChange}
+              />
+              {editingBook && !imageFile && imageUrl && (
+                <p className="text-sm text-gray-500 mt-1">
+                  Leave empty to keep the current cover.
+                </p>
+              )}
+            </div>
+          )}
         </div>
         {error && <p className="text-sm text-red-600 mb-2" role="alert">{error}</p>}
         <div className="flex gap-2">
