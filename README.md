@@ -6,7 +6,8 @@ A simple full-stack books manager built with **Next.js**, **TypeScript**, **Tail
 
 ## Features
 
-- Add, edit and delete books (title, author, cover image URL)
+- Add, edit and delete books (title, author, cover image)
+- Cover from an image URL **or** upload a photo from your gallery (auto-compressed, stored in Supabase Storage)
 - Search by title or author
 - Validation for empty fields
 - Placeholder cover when the image URL is empty or broken
@@ -44,7 +45,7 @@ npm install
 
 ### 2. Create the database table
 
-Open your Supabase project, go to **SQL Editor**, paste the contents of [`supabase/books.sql`](supabase/books.sql) and click **Run**.
+Open your Supabase project, go to **SQL Editor**, run [`supabase/books.sql`](supabase/books.sql) first, then [`supabase/storage.sql`](supabase/storage.sql) (creates the `book-covers` image bucket). Paste each file's contents and click **Run**.
 
 ### 3. Add environment variables
 
@@ -78,12 +79,14 @@ Open http://localhost:3000.
 ```
 app/
   api/books/route.ts   REST endpoints (GET, POST, PUT, DELETE)
+  api/upload/route.ts  Cover image upload to Supabase Storage
   page.tsx             Books UI
   layout.tsx           Root layout and page metadata
 components/ui/         shadcn/ui components
 lib/supabase.ts        Supabase client
 public/placeholder.svg Fallback cover image
 supabase/books.sql     Database schema and seed data
+supabase/storage.sql   Image storage bucket and policies
 ```
 
 ## Security note
@@ -93,6 +96,5 @@ The current database policies allow anyone to read and write books, because the 
 ## Ideas for next steps
 
 - User login with Supabase Auth
-- Image upload instead of pasting a URL
 - Book categories and reading status
 - Pagination for large libraries
